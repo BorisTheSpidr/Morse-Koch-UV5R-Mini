@@ -84,7 +84,7 @@ Use **UP/DN** to move and **MENU** to select. In settings, **MENU** starts editi
 
 Guided sessions now connect untimed recognition, timed responses, continuous copy and a 50-sign test. The trainer remembers per-character mistakes, offers targeted review and keeps keypad positions stable. You can navigate with arrows or digits. Version 1.1 needs more app space than 1.0.
 
-Built with the Open UV-5R Mini web toolchain for 1.0.25, 1.0.26 and 1.0.27. Earlier builds were tested on a physical UV-5R Mini. The final 1.1 build was verified in simulation.
+Built with the Open UV-5R Mini web toolchain for 1.0.25, 1.0.26 and 1.0.27. Builds were tested on a physical UV-5R Mini.
 
 By [@BorisTheSpidr](https://github.com/BorisTheSpidr). The [Koch lessons at Morse Code Master](https://morsecodemaster.com/en/lessons/koch/) inspired the exercises. The trainer uses the [Open UV-5R Mini](https://github.com/MegaTheLEGEND/Open-UV5R-Mini) app API and the simulator uses its font. See the [upstream licence](Open-UV5R-Mini-LICENSE.md).
 
