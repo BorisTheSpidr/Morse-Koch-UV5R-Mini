@@ -1,8 +1,8 @@
-# Morse Koch Trainer 1.1
+# Morse Koch Trainer 1.2
 
-Learn to recognise Morse by ear on a **Baofeng UV-5R Mini** running [Open UV-5R Mini](https://github.com/MegaTheLEGEND/Open-UV5R-Mini). Start with K and M, learn to answer without hesitation, then copy groups of characters as they arrive. Lessons run offline through the radio speaker.
+Practise receiving Morse code by ear on a **Baofeng UV-5R Mini** running [Open UV-5R Mini](https://github.com/MegaTheLEGEND/Open-UV5R-Mini). Start with K and M, learn to recognise each sound quickly, then copy groups at a steady pace. Lessons run offline through the radio speaker.
 
-[Quick guide with screenshots (PDF)](Morse-Koch-Trainer-1.1-Guide.pdf) · [Download the offline simulator](https://github.com/BorisTheSpidr/Morse-Koch-UV5R-Mini/raw/refs/heads/main/Morse-Koch-Trainer-1.1.html) · [What changed in 1.1](#what-changed-in-11)
+[Quick guide with screenshots (PDF)](Morse-Koch-Trainer-1.2-Guide.pdf) · [Download the offline simulator](https://github.com/BorisTheSpidr/Morse-Koch-UV5R-Mini/raw/refs/heads/main/Morse-Koch-Trainer-1.2.html) · [Release history](https://github.com/BorisTheSpidr/Morse-Koch-UV5R-Mini/releases)
 
 <a href="https://megathelegend.github.io/Open-UV5R-Mini/remote.html?add=BorisTheSpidr/Morse-Koch-UV5R-Mini">
   <picture>
@@ -11,35 +11,51 @@ Learn to recognise Morse by ear on a **Baofeng UV-5R Mini** running [Open UV-5R 
   </picture>
 </a>
 
-![Home menu, K and M in Identify, the stage 15 Reflex keypad and the Progress screen](screens.png)
+![Morse Koch Trainer 1.2 on the simulated radio display. The home menu has numbered rows. Progress, Reflex setup and the results screen use highlighted actions.](screens.png)
 
-## Your first minute
+## What's new in 1.2
 
-1. Turn the volume down. Open **MENU → APPS → MORSE KOCH**. Press **1** or **MENU** to start a lesson.
-2. Listen to K, then M. Press **✱** to hear the pair again. Press **MENU** when you are ready.
-3. Listen to the whole sound. Press **1** for K or **2** for M. If you miss one, listen to the correct sound as the letter appears. There is no timer in Identify.
-4. Follow the highlighted action with **MENU**. To pause, press **EXIT** back to the home screen. Press **EXIT** once more to save and close.
+- **Smoother scrolling.** Moving the highlight updates the parts of the display that changed. This reduces flicker in Progress, Errors, Setup, the alphabet and exercise menus.
+- **Digits match the screen.** A number beside a row is a shortcut. For actions without a number, including **Continue**, **Start**, **Last**, **Errors** and **Reset**, move with **UP/DN** and press **MENU**. An unassigned digit does nothing.
+- **Free practice has all the drills.** The old home shortcuts 7, 8 and 9 are gone. Use **4 then 3** for Copy, **4 then 2** for Reflex or **4 then 5** for Test 50. Answer keys and Copy marking still work as before.
 
-Already know some Morse? Press **2 → 3** at home, choose a stage with **UP/DN**, preview it with **✱** and confirm with **MENU**. For a single exercise, press **4** for **Free practice**. It records errors without advancing your lesson.
+## Install or update
 
-## Why start with just two sounds?
+You need Open UV-5R Mini **1.0.25 or later**, external app storage and the **48 KiB app slot**. If your radio only has a 16 KiB slot, use [version 1.0](https://github.com/BorisTheSpidr/Morse-Koch-UV5R-Mini/releases/tag/v1.0).
 
-The **Koch method** starts with a small set of characters sent at the speed you want to hear. Listen for each rhythm as one sound. Once you can reliably copy the mix, add one character and keep the old ones in rotation. A common benchmark is 90% accuracy. This gives you time to recognise a letter before the next one arrives.
+1. In desktop Chrome or Edge, open the [Apps page](https://megathelegend.github.io/Open-UV5R-Mini/remote.html#apps) and connect your radio. Find **Morse Koch Trainer**.
+2. If the catalogue still shows 1.1, use **Add app repository** above. Check the owner **BorisTheSpidr** and confirm **Add**. On the app card, choose the source showing **v1.2**.
+3. Review the warning and choose **Update** or **Install**. Confirm on the radio and keep power connected. Update **MORSE KOCH** in place to keep your progress. The test app **KOCH DEV** has its own separate history.
+4. Turn the volume down and open **MENU → APPS → MORSE KOCH**. The app mutes VFO audio in exercises and menus. Exit to hear calls again. If **PTT ON** appears, the transmit key remains active.
 
-The trainer uses **25 WPM** for new installations. In Copy, the default **25/12 WPM** keeps each character at 25 words per minute and adds space between characters and groups. This is called Farnsworth spacing. If the stream feels too fast, reduce **EFF WPM** first.
+To try the trainer on a computer, download the HTML simulator and open it locally. Press **Enter** for MENU, **Esc** for EXIT and **Space** to replay where allowed. Browser practice stays separate from the radio.
 
-## How a guided lesson works
+## Your first lesson
 
-A **stage** is the number of characters in your current set. A **step** is one of the four exercises below. The 15-minute clock measures active lesson time. Finish your current block when it runs out. You can resume later or start another session immediately.
+1. Press **1** or **MENU** at home. Listen to K, then M. Press **✱** to repeat the pair. Press **MENU** when ready.
+2. Listen for the whole rhythm. Press **1** for K or **2** for M. Take your time in Identify. After a mistake, listen again while looking at the correct letter.
+3. Follow the highlighted action with **MENU**. To pause, press **EXIT** back to the main menu. Press **EXIT** again to save and close.
 
-| Step | What you do | When to move on |
+Already know some Morse? Open **2 · Progress**, highlight **Set stage** with **UP/DN** and press **MENU**. Browse with **UP/DN**, preview the sounds with **✱** and press **MENU** to confirm. **EXIT** cancels. Changing stage restarts the guided steps at that stage and keeps your per-character history.
+
+## Why start with two sounds?
+
+The **Koch method** starts with a small set of characters sent at a useful listening speed. Learn each rhythm as one sound. Once you can copy the mix reliably, add one new character and keep practising the earlier ones. This helps you recognise a letter before the next one arrives, without counting dits and dahs.
+
+New installations start at **25 WPM**. In Copy, **25/12 WPM** keeps individual characters at 25 words per minute and adds space between characters and groups. This is called **Farnsworth spacing**. If you need more time, reduce **EFF WPM** first.
+
+## How to advance
+
+A **stage** is the number of characters in your set. Each stage has four main **steps**. The 15-minute timer counts active lesson time. Finish your current block when time runs out. You can resume later or start another session immediately.
+
+| Step | What to do | Target |
 | --- | --- | --- |
-| 1 · Identify | Hear one character and select it at your own pace. | Get 8 out of 10 correct. This is a warm-up for timed work. |
-| 2 · Reflex | Respond as soon as you recognise the sound. A replay counts as assisted. | Get 90% correct on the first hearing and 80% fast. With 20 signs, aim for 18 and 16 respectively. |
-| 3 · Copy | Listen without pressing keys. Keep a short group in mind or write longer ones down. | After playback, press **MENU**, mark wrong or missing positions by number and confirm each group. Your marks guide review and difficulty. |
-| 4 · Test 50 | Answer 50 single characters without replays. Use **=** to skip a sign. | Get at least 45/50 overall and 80% on the newest character. Select **ADD** with **MENU** to advance. |
+| Identify | Hear one character and select it at your own pace. | Get 8 out of 10 correct. |
+| Reflex | Respond as soon as you recognise the rhythm. A replay counts as assisted. | Get 90% correct on the first hearing and 80% fast. For 20 signs, aim for 18 correct and 16 fast. |
+| Copy | Listen without pressing keys. Keep a short group in mind or write longer ones down. | After playback, press **MENU**, mark wrong or missing positions by number and confirm each group. Your marks guide practice. |
+| Test 50 | Answer 50 individual signs without replays. Use **=** to skip one. | Get at least 45/50 overall and 80% on the newest sign. Select **Add** with **MENU** to learn the next sign. |
 
-The trainer may insert six review signs or repeat a step. Only the guided test offers a new character. A good self-marked Copy score alone cannot unlock one.
+The trainer may insert six review signs or repeat a step. Only a guided test can unlock the next character. **Free practice** records your mistakes without advancing the lesson.
 
 ### From stage 11
 
@@ -47,44 +63,29 @@ Use the blue numbers as keys. For **K**, press **5**, then **2**. The first key 
 
 ### Read your progress
 
-Open **2 · Progress**. The highlighted row is your current step. **LEFT 2/4** means two steps remain, including the highlighted one. The two lines below the list show the next target. Press **1** to continue, **2** for errors, **3** to change stage or **4** to review the last timed result when available.
+Open **2 · Progress**. The highlighted step is the one you are working on. **LEFT 2/4** means two main steps remain, including the current one. The lines below show the next target. Use **UP/DN** to choose an action and **MENU** to confirm. **Last** appears after a timed exercise. **Reset** opens a warning. **EXIT** cancels it. **MENU** at the warning erases all lesson progress, scores and error history, keeping your settings.
 
-**3 · Errors** on the home screen shows misses / attempts across stages. For example, **S 2/3** means you missed S twice in three tries. Use **UP/DN** and **✱** to hear a sign. Press **MENU** to practise difficult signs. When a confused pair is available, press **1** to practise the pair.
+Open **3 · Errors** to see misses and attempts across stages. For example, **S 2/3** means you missed S twice in three tries. Browse with **UP/DN** and press **✱** to hear a sign. Press **MENU** to practise difficult signs. If **Pairs** is available, highlight it and press **MENU** to practise signs you confuse.
 
-## Quick controls
+## Practice and settings
 
-| From home | Action |
+| From home | Where it takes you |
 | --- | --- |
 | **1** | Start or resume the guided lesson. |
-| **2** | Check progress. **2 → 0** shows a reset warning. **EXIT** cancels. **MENU** erases all training progress and error history. |
-| **3** | Review errors across stages. |
-| **4** | Choose Identify, Reflex, Copy, Copy CW or Test 50. Copy CW uses short radio exchanges such as CQ DX and QSL. |
-| **5** | Browse the alphabet and play individual characters. |
-| **6** | Open Setup. **6 → 9** changes the language. Choose the ARRL order (40 signs) or LCWO order (41) under Course. Changing course restarts at stage 2 and keeps per-sign history. |
-| **7 / 8 / 9** | Open Copy, Reflex or Test 50 directly for free practice. |
+| **2** | Check progress, set a stage or review your last timed result. |
+| **3** | Review error history and practise difficult signs. |
+| **4** | Choose **1** Identify, **2** Reflex, **3** Copy, **4** Copy CW or **5** Test 50. Copy CW uses short radio expressions such as CQ DX and QSL. |
+| **5** | Browse the alphabet and listen to individual signs. |
+| **6** | Open Setup. Use **9** for language. Course selects the ARRL order (40 signs) or LCWO order (41). Changing course restarts at stage 2 and keeps per-sign history. |
 
-Use **UP/DN** to move and **MENU** to select. In settings, **MENU** starts editing, **UP/DN** changes the value, **MENU** confirms and **EXIT** cancels the edit.
+Move with **UP/DN**. Press **MENU** to edit a setting, **UP/DN** to change it and **MENU** to confirm. **EXIT** cancels the edit. A digit opens the matching numbered setting directly.
 
-- **Reflex** - press **8**, then **2** to change the default 20 signs to 10, 30, 50 or 100.
-- **Copy** - press **7**. Set **GROUPS** to 5, **MAX** to 5 and **LENGTH** to RANDOM for five groups of two to five signs. Choose **MINE** under LESSON to use your settings in guided practice, or leave **AUTO** on. Press **0** to start.
-- **Language** - English, Spanish, German, Polish, Czech, Russian, Italian or French.
+- **Reflex** - from home, press **4 then 2**. Select row **2** to change the default 20 signs to 10, 30, 50 or 100. Confirm, highlight **Start** and press **MENU**.
+- **Copy** - press **4 then 3**. Set **Groups** to 5, **Max** to 5 and **Length** to Random for five groups of two to five signs. Under **Lesson**, choose **Mine** to use these settings in guided practice or leave **Auto** on. Highlight **Start** and press **MENU**.
+- **Language** - press **6 then 9** for English, Spanish, German, Polish, Czech, Russian, Italian or French.
 
-## Install or update
-
-**Version 1.1 requires the 48 KiB app slot and app storage.** If your radio only supports 16 KiB, keep [version 1.0](https://github.com/BorisTheSpidr/Morse-Koch-UV5R-Mini/releases/tag/v1.0). The short radio name remains **MORSE KOCH** so the installer can match the existing app.
-
-1. In desktop Chrome or Edge, use **Add app repository** above. Check **BorisTheSpidr** and confirm **Add**. Alternatively, paste this repository's URL into **Apps from other people** on the [Apps page](https://megathelegend.github.io/Open-UV5R-Mini/remote.html#apps).
-2. Connect your radio before building. Find **Morse Koch Trainer** and check **v1.1**. If a source selector appears, choose **BorisTheSpidr**.
-3. Review the source and warning. Choose **Install** or **Update** and confirm on the radio. Keep power connected. Update 1.0 in place to carry over your stage and character history.
-4. After restart, open **MENU → APPS → MORSE KOCH**. To try it on a computer, download the HTML simulator and open it locally. Its progress is separate from the radio.
-
-**Radio audio** - The trainer mutes VFO audio while open, including in its menus. Exit to hear calls again. Exercises use local audio. If **PTT ON** appears, the normal transmit key remains active.
-
-## What changed in 1.1
-
-Guided sessions now connect untimed recognition, timed responses, continuous copy and a 50-sign test. The trainer remembers per-character mistakes, offers targeted review and keeps keypad positions stable. You can navigate with arrows or digits. Version 1.1 needs more app space than 1.0.
-
-Built with the Open UV-5R Mini web toolchain for 1.0.25, 1.0.26 and 1.0.27. Builds were tested on a physical UV-5R Mini.
+## Credits and testing
 
 By [@BorisTheSpidr](https://github.com/BorisTheSpidr). The [Koch lessons at Morse Code Master](https://morsecodemaster.com/en/lessons/koch/) inspired the exercises. The trainer uses the [Open UV-5R Mini](https://github.com/MegaTheLEGEND/Open-UV5R-Mini) app API and the simulator uses its font. See the [upstream licence](Open-UV5R-Mini-LICENSE.md).
 
+The author tested the 1.2 controls on a physical UV-5R Mini. The release was built for firmware 1.0.25, 1.0.26, 1.0.27 and 1.0.28. Simulator checks cover all eight interface languages and updates from 1.1.

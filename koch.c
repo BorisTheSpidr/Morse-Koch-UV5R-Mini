@@ -1,7 +1,7 @@
 /*
- * Morse Koch Trainer 1.1 | Offline CW copy trainer for the Baofeng UV-5R Mini.
+ * Morse Koch Trainer 1.2 | Offline CW copy trainer for the Baofeng UV-5R Mini.
  * Open UV-5R Mini: https://github.com/MegaTheLEGEND/Open-UV5R-Mini
- * Connect a big-slot capable radio before building in remote.html#make.
+ * Install from the Apps page with the 48 KiB app slot and external storage.
  * Lesson orders and drill reference: https://morsecodemaster.com/en/lessons/koch/
  * Local tones only. Borrow the receiver quietly, without tuning or transmitting.
  */
@@ -9,13 +9,13 @@
 #include "ui/font.h"
 #include "platform/jl_sdk/fmrx.h"
 
-#define APP_VERSION "1.1"
+#define APP_VERSION "1.2"
 #define APP_SYSTEM "1.0.25"
 #define APP_CATEGORY "Tools"
 #define APP_AUTHOR "@BorisTheSpidr"
 #define APP_TITLE "Morse Koch Trainer"
 #define APP_ABOUT "Learn Morse by ear with guided 15-minute lessons. Start with K and M, practise quick recognition, then copy continuous groups. Requires the 48 KiB slot."
-#define APP_NEWS "Guided lessons, timed drills, group copy and error history."
+#define APP_NEWS "Smoother scrolling. Digits work only on numbered menu rows."
 #define APP_NEEDS "SYS_FEATURE_STORE"
 #define APP_WARN "VFO audio is muted while the trainer is open. Exit to hear calls. Start at low volume."
 
@@ -177,7 +177,7 @@ static struct {
     uint32_t next_ms, session_ms, last_tick, save_ms;
     uint16_t fraction, idle;
     bool guided;
-    uint8_t cursor, previous_row;
+    uint8_t cursor;
     bool editing;
 } ui;
 #define cfg_now (ui.data.cfg)
@@ -449,6 +449,15 @@ static void pump(void)
 #pragma clang attribute push(__attribute__((minsize)), apply_to=function)
 #endif
 
+/* Only the last painted state matters. Keys can arrive in batches before
+   tick(). A page transition or a firmware redraw invalidates this snapshot.
+   No framebuffer and no changes to the on-flash record. */
+static struct {
+    uint16_t values[9];
+    uint8_t row, prev, pos, hint, marks, value_x;
+    bool valid, editing;
+} panel;
+
 static void go(enum Page p)
 {
     stop_sound();
@@ -456,7 +465,8 @@ static void go(enum Page p)
     ui.pending = 0;
     ui.page = p;
     ui.editing=false;
-    ui.cursor=ui.previous_row=0;
+    ui.cursor=0;
+    panel.valid=false;
     if (p==HOME && ui.guided) { ui.guided=false; ui.session_ms=0; }
     ui.repaint = true;
 }
@@ -781,14 +791,18 @@ static struct {
     uint8_t marks[20], offset[21], row, checked, field, speed, eff, good, fresh, hit;
     uint8_t groups, width, flags, next_row, total;
 } copy;
-static void paper_setup(void)
+static void copy_defaults(void)
 {
-    go(PAPER);
-    memset(&copy,0,sizeof copy);
     copy.speed=opts.speed; copy.eff=opts.effective;
     copy.groups=lesson_now.groups;
     copy.width=lesson_now.width;
     copy.flags=lesson_now.flags;
+}
+static void paper_setup(void)
+{
+    go(PAPER);
+    memset(&copy,0,sizeof copy);
+    copy_defaults();
 }
 static void copy_shape(uint8_t *groups_out,uint8_t *width_out,uint8_t *flags_out)
 {
@@ -1144,19 +1158,20 @@ static void adjust_copy(int dir)
     }
     if (copy.eff>copy.speed) copy.eff=copy.speed;
 }
-/* The highlighted row is a navigation target. Only a highlighted value
-   changes with the arrows. Start is row 0 on the practice screens. */
+/* Only numbered settings accept digits. Start (index 0) and Last
+   (after the settings) are cursor positions, never keyboard shortcuts. */
 static void settings_key(KEY_Code_t k,int d,int dir)
 {
     bool setup=ui.page==SETUP, paper=ui.page==PAPER;
     uint8_t *field=setup ? &ui.field : paper ? &copy.field : &run.field;
     int rows=setup ? 9 : paper ? 6 : run.r.kind==TEST_RUN ? 0 : 4;
     bool last=!setup && !paper && last_report.done;
+    if (d>=0 && (d==0 || d>rows)) return;
     ui.repaint=true;
     if (setup) stop_sound();
     if (k==KEY_ACT_EXIT) {
         if (setup) ui.draft=cfg_now;
-        else if (paper) { int row=copy.field; paper_setup(); copy.field=row; }
+        else if (paper) copy_defaults();
         else run.draft=opts;
         ui.editing=false;
         return;
@@ -1177,15 +1192,19 @@ static void settings_key(KEY_Code_t k,int d,int dir)
     }
     if (k==KEY_ACT_MENU) {
         if (ui.editing) { commit_setting(); return; }
-        d=*field>rows ? 6 : *field;
+        if (!setup && *field==0) {
+            if (paper) play_lesson();
+            else begin_train();
+            return;
+        }
+        if (last && *field==rows+1) {
+            run.r=last_report;
+            go(SUMMARY);
+            return;
+        }
+        d=*field;
     }
-    if (!setup && d==0) {
-        if (paper) play_lesson();
-        else begin_train();
-    } else if (last && d==6) {
-        if (ui.editing) commit_setting();
-        run.r=last_report; go(SUMMARY);
-    } else if (d>=1 && d<=rows) {
+    if (d>=1 && d<=rows) {
         /* Digits switch directly between fields. A course change restarts
            the stage, so always require an explicit MENU for that change. */
         if (ui.editing) {
@@ -1201,44 +1220,42 @@ static void settings_key(KEY_Code_t k,int d,int dir)
    silently redirect its keys to a different exercise. */
 static void scroll_menu(int dir,int n)
 {
-    if (!ui.repaint && (ui.page==HOME || ui.page==MORE))
-        ui.previous_row=ui.cursor+1;
     ui.cursor=cycle(ui.cursor-dir,n);
     ui.repaint=true;
 }
-static void progress_key(int d, int dir, bool menu)
+static void progress_key(int dir, bool menu)
 {
     if (dir) {
         do scroll_menu(dir,5); while (ui.cursor==3 && !last_report.done);
         return;
     }
-    if (menu) d=ui.cursor==4 ? 0 : ui.cursor+1;
-    if (d==0) go(RESET);
-    else if (d==1) continue_lesson();
-    else if (d==2) rank_list();
-    else if (d==3) level();
-    else if (d==4 && last_report.done) { run.r=last_report; go(SUMMARY); }
+    if (!menu) return;
+    switch (ui.cursor) {
+    case 0: continue_lesson(); break;
+    case 1: rank_list(); break;
+    case 2: level(); break;
+    case 3: if (last_report.done) { run.r=last_report; go(SUMMARY); } break;
+    case 4: go(RESET); break;
+    }
 }
-static void results_key(KEY_Code_t k,int d,int dir)
+static void results_key(KEY_Code_t k,int dir)
 {
     bool timed=ui.page==SUMMARY;
     bool offer_copy=timed && !ui.guided && run.r.kind==REFLEX;
     if (dir) { scroll_menu(dir,offer_copy?3:2); return; }
-    bool menu=k==KEY_ACT_MENU;
-    if (menu && ui.cursor) {
-        d=ui.cursor==1 ? 2 : 6;
-        menu=false;
-    }
-    if (d==2) { ui.guided=false; rank_list(); }
-    else if (menu && ui.guided) {
-        if (timed) continue_lesson();
-        else coach_card();
-    } else if (!ui.guided && ((d==6 && offer_copy) || (!timed && (menu || d==6)))) {
-        paper_setup();
-    } else if (timed && k==KEY_STAR && run.r.weak_count) {
+    if (timed && k==KEY_STAR && run.r.weak_count) {
         play(symbol(run.r.weak),&cfg_now);
         snd.unit=(9600u+run.r.speed/2u)/run.r.speed;
-    } else if (timed && !ui.guided && (menu || d==1)) {
+        return;
+    }
+    if (k!=KEY_ACT_MENU) return;
+    if (ui.cursor==1) { ui.guided=false; rank_list(); }
+    else if (ui.guided) {
+        if (timed) continue_lesson();
+        else coach_card();
+    } else if (!timed || (offer_copy && ui.cursor==2)) {
+        paper_setup();
+    } else {
         open_pace(run.r.kind==PAIRS && !confusion() ? REFLEX : run.r.kind);
     }
 }
@@ -1279,6 +1296,7 @@ static AppsResult_t key(KEY_Code_t k)
     int dir=k==KEY_ACT_UP ? 1 : k==KEY_ACT_DOWN ? -1 : 0;
     bool menu=k==KEY_ACT_MENU, star=k==KEY_STAR;
     if (ui.page==HOME) {
+        if (d==0 || d>6) return APPS_STAY;
         if (audio_error) ui.repaint=true;
         audio_error=false;
         ui.group=0;
@@ -1293,7 +1311,7 @@ static AppsResult_t key(KEY_Code_t k)
         if (dir) scroll_menu(dir,PRACTICE_COUNT);
         else practice(menu?ui.cursor+1:d);
         break;
-    case PROGRESS: progress_key(d,dir,menu); break;
+    case PROGRESS: progress_key(dir,menu); break;
     case SESSION: if (menu) new_session(); break;
     case CARD:
         if (menu) launch_step();
@@ -1312,7 +1330,7 @@ static AppsResult_t key(KEY_Code_t k)
         }
         ui.repaint=true;
         break;
-    case TOTAL: case SUMMARY: results_key(k,d,dir); break;
+    case TOTAL: case SUMMARY: results_key(k,dir); break;
     case HEARING: break;
     case INPUTTING: case REVIEW: train_key(k,d); break;
     case HOME:
@@ -1324,8 +1342,6 @@ static AppsResult_t key(KEY_Code_t k)
         else if (d==4) go(MORE);
         else if (d==5) { ui.pos=cfg_now.stage-1; go(BOOK); }
         else if (d==6) settings();
-        else if (d==7) paper_setup();
-        else if (d==8 || d==9) open_pace(d==9 ? TEST_RUN : REFLEX);
         else if (k==KEY_EQUALS) start_mode(CHECKED);
         else if (star) preview_sign();
         break;
@@ -1366,7 +1382,7 @@ static AppsResult_t key(KEY_Code_t k)
             else if ((ui.pos-dir<0 || ui.pos-dir>=n) && confusion()) ui.cursor=1;
             else ui.pos=cycle(ui.pos-dir,n);
             ui.repaint=true;
-        } else if (ui.page==RANK && (d==1 || (menu && ui.cursor)) && confusion()) {
+        } else if (ui.page==RANK && menu && ui.cursor && confusion()) {
             open_pace(PAIRS);
         } else if (ui.page==RANK && menu) {
             if (ui.weak) start_mode(FOCUS);
@@ -1687,13 +1703,39 @@ static void speeds(char *b,int cw,int eff)
     append(ratio(b,cw,eff)," WPM");
 }
 
-static void action(int x,int y,int width,const char *label,bool active,uint16_t color)
+/* Numbered lists use 1..n. A practice start button uses 0.
+   Progress, results and the pair shortcut keep their native cursor index. */
+static int current_row(void)
 {
+    switch (ui.page) {
+    case HOME: case MORE: return ui.cursor+1;
+    case LANG: return ui.pos+1;
+    case SETUP: return ui.field;
+    case PACE: return run.field;
+    case PAPER: return copy.field;
+    default: return ui.cursor;
+    }
+}
+static bool focus_changed(int row)
+{
+    return !panel.valid || ((panel.row==row) != (panel.prev==row));
+}
+static void replace_line(int y,const char *s,uint16_t color)
+{
+    if (panel.valid) ST7735S_FillRect(0,y,128,8,COLOR_BG);
+    line(y,s,color);
+}
+/* Only list rows display key numbers. Action buttons keep their digit
+   shortcuts, but their labels cannot be mistaken for scores or counts. */
+static void action(int x,int y,int width,const char *label,int row,uint16_t color)
+{
+    if (!focus_changed(row)) return;
+    bool active=panel.row==row;
     uint16_t bg=active ? color : PANEL;
     ST7735S_FillRect(x,y-1,width,10,bg);
     text_at(x+(width-6*columns(label))/2,y,label,active ? COLOR_BG : color,bg,1);
 }
-static void setting_row(int i,const char *s,const char *value,bool selected);
+static void setting_row(int i,const char *s,const char *value,int id);
 static const char *phase_name(void)
 {
     static const uint8_t words[]={T_WARM,T_IDENTIFY,T_REFLEX,T_COPY,T_WORK,T_EXAM,T_NEW,T_FINAL};
@@ -1748,10 +1790,23 @@ static void list_row(int row)
     } else if (row>1) name=tr(home[row-2]);
     else if (ready_to_add()) lesson_action(b);
     else name=tr(lesson_at_start()?T_BEGIN_LESSON:T_RESUME_LESSON);
-    setting_row(row,name,"",row==ui.cursor+1);
+    setting_row(row,name,"",0);
+}
+static void move_highlight(void)
+{
+    if (panel.prev==panel.row) return;
+    list_row(panel.prev);
+    list_row(panel.row);
 }
 static void home_screen(void)
 {
+    if (panel.valid) {
+        move_highlight();
+        if (panel.hint && !audio_error && ui.store && ui.keys)
+            replace_line(116,"UP/DN   MENU   EXIT",MUTED);
+        panel.hint=audio_error;
+        return;
+    }
     char b[64];
     Clear("MORSE KOCH",course(cfg_now.course));
     ratio(b,cfg_now.stage,limit());
@@ -1765,6 +1820,7 @@ static void home_screen(void)
     text_at(124-6*columns(b),31,b,SKY,COLOR_BG,1);
     bar(41,lesson_now.seconds/9,TEAL);
     for (int i=1;i<=6;++i) list_row(i);
+    panel.hint=audio_error;
     if (!ui.store || !ui.keys || audio_error)
         line(116,!ui.store ? tr(T_NOSAVE) : !ui.keys ? "PTT ON" : tr(T_AUDIO),ROSE);
     else line(116,"UP/DN   MENU   EXIT",MUTED);
@@ -1864,18 +1920,16 @@ static void progress_screen(void)
         else append(info,tr(T_FINAL));
     }
     line(72,b,INK); line(82,info,ink);
-    lesson_action(append(b,"1 "));
-    action(1,94,126,b,ui.cursor==0,TEAL);
-    caption(b,"2 ",T_ERRORS);
-    action(1,106,55,b,ui.cursor==1,TEAL);
-    caption(b,"3 ",T_MANUAL);
-    action(58,106,69,b,ui.cursor==2,TEAL);
-    if (last_report.done) {
-        caption(b,"4 ",T_LAST);
-        action(1,118,69,b,ui.cursor==3,TEAL);
-    }
-    caption(b,"0 ",T_ZERO);
-    action(72,118,55,b,ui.cursor==4,ROSE);
+}
+static void progress_actions(void)
+{
+    char b[48];
+    lesson_action(b);
+    action(1,94,126,b,0,TEAL);
+    action(1,106,62,tr(T_ERRORS),1,TEAL);
+    action(65,106,62,tr(T_MANUAL),2,TEAL);
+    if (last_report.done) action(1,118,62,tr(T_LAST),3,TEAL);
+    action(65,118,62,tr(T_ZERO),4,ROSE);
 }
 static void coach_draw(void)
 {
@@ -1937,8 +1991,16 @@ static void coach_draw(void)
     }
     line(117,"EXIT",MUTED);
 }
-static void setting_row(int i,const char *s,const char *value,bool selected)
+enum { ALT_LABEL=1u<<15 };
+/* id is the displayed value in native units. Include dependent labels
+   in the id when they can change (e.g. Copy length vs maximum). */
+static void setting_row(int i,const char *s,const char *value,int id)
 {
+    bool selected=i==panel.row;
+    bool same=!focus_changed(i) && (!selected || ui.editing==panel.editing);
+    int prior=panel.values[i-1];
+    if (same && prior==id) return;
+    panel.values[i-1]=id;
     char b[5];
     int pitch=ui.page==MORE ? 18 : (ui.page==HOME || ui.page==SETUP) ? 11 : 12;
     int y=(ui.page==HOME ? 49 : ui.page==MORE ? 21 : 16)+(i-1)*pitch;
@@ -1946,7 +2008,22 @@ static void setting_row(int i,const char *s,const char *value,bool selected)
     uint16_t bg=selected ? (edit ? PANEL : TEAL) : COLOR_BG;
     uint16_t col=selected && !edit ? COLOR_BG : INK;
     int x=124-6*columns(value);
-    if (selected || ui.previous_row==i)
+    bool relabel=((prior^id)&ALT_LABEL)!=0;
+    if (same && edit && !relabel) {
+        /* Text is opaque. Only repair the left edge if the value shrinks
+           or grows, and keep the rest of the selected row untouched. */
+        int old=panel.value_x;
+        if (x>old) {
+            ST7735S_FillRect(old-2,y-2,x-old,pitch,PANEL);
+            ST7735S_FillRect(x-2,y,2,8,GOLD);
+        }
+        if (x<old) ST7735S_FillRect(x-2,y-2,old-x,pitch,GOLD);
+        text_at(x,y,value,COLOR_BG,GOLD,1);
+        panel.value_x=x;
+        return;
+    }
+    if (edit) panel.value_x=x;
+    if (selected || panel.valid)
         ST7735S_FillRect(2,y-(ui.page==MORE ? 4 : 2),124,ui.page==MORE ? 15 : pitch,bg);
     PutInt(b,i);
     text_at(4,y,b,selected?col:SKY,bg,1);
@@ -1954,24 +2031,34 @@ static void setting_row(int i,const char *s,const char *value,bool selected)
     if (edit) ST7735S_FillRect(x-2,y-2,128-x,pitch,GOLD);
     text_at(x,y,value,edit?COLOR_BG:col,edit?GOLD:bg,1);
 }
-static void edit_hint(int y)
+enum Hint { H_EDIT, H_CONFIRM, H_LANGUAGE, H_COURSE, H_SAVE, H_START };
+static void edit_hint(int y,int hint)
 {
+    if (panel.valid && panel.hint==hint) return;
+    panel.hint=hint;
     char b[48];
-    if (ui.editing) line(y,"UP/DN  MENU OK  EXIT",GOLD);
-    else { caption(b,"UP/DN  MENU ",T_EDIT); line(y,b,MUTED); }
-}
-static void practice_start(int y,int field)
-{
-    char b[48];
-    caption(b,"0  ",T_START);
-    action(2,y,124,b,field==0,TEAL);
+    uint16_t color=MUTED;
+    switch (hint) {
+    case H_COURSE: append(caption(b,"MENU > ",T_STAGE)," 2"); color=GOLD; break;
+    case H_CONFIRM: case H_LANGUAGE:
+        append(b,"UP/DN  MENU OK  EXIT");
+        if (hint==H_CONFIRM) color=GOLD;
+        break;
+    case H_START: append(b,"UP/DN   MENU   EXIT"); break;
+    case H_SAVE: caption(b,"UP/DN   * ",T_SAVE); break;
+    default: caption(b,"UP/DN  MENU ",T_EDIT); break;
+    }
+    replace_line(y,b,color);
 }
 static void setup_screen(void)
 {
     Config *v=&ui.draft;
     char b[48];
-    heading(tr(T_SET),"1-9");
+    if (!panel.valid) heading(tr(T_SET),"1-9");
+    const uint16_t ids[]={v->wpm,v->hz,v->feedback,v->pause,v->course,
+                          v->autoplay,v->recall,v->space,v->lang};
     for (int i=1;i<=9;++i) {
+        if (i!=panel.row && !focus_changed(i) && panel.values[i-1]==ids[i-1]) continue;
         const char *s="", *r=b;
         switch (i) {
         case 1: s="WPM"; PutInt(b,v->wpm); break;
@@ -1984,12 +2071,10 @@ static void setup_screen(void)
         case 8: s=tr(T_GAP); append(PutInt(b,v->space*100)," MS"); break;
         case 9: s=tr(T_LANG); r=lang_id[v->lang]; break;
         }
-        setting_row(i,s,r,i==ui.field);
+        setting_row(i,s,r,ids[i-1]);
     }
-    if (v->course!=cfg_now.course) {
-        append(caption(b,"MENU > ",T_STAGE)," 2"); line(116,b,GOLD);
-    } else if (ui.field==9) line(116,"UP/DN  MENU OK  EXIT",MUTED);
-    else edit_hint(116);
+    edit_hint(116,v->course!=cfg_now.course ? H_COURSE : ui.field==9 ? H_LANGUAGE :
+                  ui.editing ? H_CONFIRM : H_EDIT);
 }
 static char *amount(char *b,uint32_t n)
 {
@@ -2005,47 +2090,86 @@ static char *short_count(char *b,uint32_t n)
 static void study_screen(void)
 {
     char b[48];
+    int id=ui.pos;
+    if (panel.valid && id==panel.pos) return;
     if (ui.page==LEVEL) {
-        int n=ui.pos;
-        heading(tr(T_CHANGE),"");
-        ratio(b,n,limit());
+        if (!panel.valid) {
+            heading(tr(T_CHANGE),"");
+            line(103,"UP/DN   * X3",INK);
+            line(116,"MENU OK    EXIT",MUTED);
+        } else {
+            if (panel.pos>=10 && id<10) ST7735S_FillRect(34,21,60,16,COLOR_BG);
+            if (panel.pos==2) {
+                ST7735S_FillRect(28,48,24,32,COLOR_BG);
+                ST7735S_FillRect(76,48,24,32,COLOR_BG);
+            }
+        }
+        ratio(b,id,limit());
         centered(21,b,SKY,2);
-        letter(b,symbol(n-1));
-        centered(48,n==2 ? "K M" : b,INK,4);
-        bar(87,100*n/limit(),TEAL);
-        line(103,"UP/DN   * X3",INK);
-        line(116,"MENU OK    EXIT",MUTED);
+        letter(b,symbol(id-1));
+        centered(48,id==2 ? "K M" : b,INK,4);
+        int pct=100*id/limit();
+        if (!panel.valid) bar(87,pct,TEAL);
+        else {
+            int before=120*(100*panel.pos/limit())/100, after=120*pct/100;
+            if (after>before) ST7735S_FillRect(4+before,87,after-before,3,TEAL);
+            if (after<before) ST7735S_FillRect(4+after,87,before-after,3,PANEL);
+        }
         return;
     }
-    int id=ui.pos;
     ratio(b,id+1,limit());
-    Clear("ABC",b);
-    line(15,course(cfg_now.course),SKY);
+    if (!panel.valid) {
+        Clear("ABC",b);
+        line(15,course(cfg_now.course),SKY);
+        label(3,77,"",tr(T_ERRORS),MUTED);
+        label(3,89,"",tr(T_SEEN),MUTED);
+        line(103,"UP/DN   *",INK);
+        line(116,"EXIT",MUTED);
+    } else {
+        UI_TitleRight(b,COLOR_DIM);
+        ST7735S_FillRect(0,66,128,5,COLOR_BG);
+    }
     card(symbol(id));
-    label(3,77,"",tr(T_ERRORS),MUTED);
-    amount(b,errors(id)); text_at(125-6*columns(b),77,b,ROSE,COLOR_BG,1);
-    label(3,89,"",tr(T_SEEN),MUTED);
-    amount(b,seen(id)); text_at(125-6*columns(b),89,b,INK,COLOR_BG,1);
-    line(103,"UP/DN   *",INK);
-    line(116,"EXIT",MUTED);
+    for (int i=0;i<2;++i) {
+        uint32_t val=i ? seen(id) : errors(id);
+        int y=i ? 89 : 77;
+        if (panel.valid) {
+            uint32_t prev=i ? seen(panel.pos) : errors(panel.pos);
+            if (val==prev) continue;
+            if (val<prev) ST7735S_FillRect(65,y,60,8,COLOR_BG);
+        }
+        amount(b,val);
+        text_at(125-6*columns(b),y,b,i?INK:ROSE,COLOR_BG,1);
+    }
 }
 static void errors_screen(void)
 {
     char b[48];
     int n=ui.rows;
     ratio(b,n?ui.pos+1:0,n);
-    heading(tr(T_ERRORS),b);
-    if (!n) { line(53,tr(T_EMPTY),MUTED); line(115,"EXIT",INK); return; }
-    line(15,tr(T_ALLTIME),MUTED);
-    int rows=5;
-    append(append(append(b,tr(T_ERRORS)),"/"),tr(T_SEEN));
-    line(27,b,SKY);
-    int first=ui.pos/rows*rows;
-    for (int j=0; j<rows && j+first<n; ++j) {
+    enum { ROWS=5 };
+    if (!panel.valid) {
+        /* Reserve the left 48 pixels for the translated label so that
+           the SDK can update the counter without erasing any of it. */
+        Clear("      ",b);
+        text_at(5,2,tr(T_ERRORS),INK,COLOR_BAR,1);
+        if (!n) { line(53,tr(T_EMPTY),MUTED); line(115,"EXIT",INK); return; }
+        line(15,tr(T_ALLTIME),MUTED);
+        append(append(append(b,tr(T_ERRORS)),"/"),tr(T_SEEN));
+        line(27,b,SKY);
+    } else if (panel.pos!=ui.pos) {
+        UI_TitleRight(b,COLOR_DIM);
+    }
+    int first=ui.pos/ROWS*ROWS;
+    bool flip=panel.valid && panel.pos/ROWS!=ui.pos/ROWS;
+    for (int j=0;j<ROWS;++j) {
         int i=first+j, y=40+j*12;
         bool sel=!ui.cursor && i==ui.pos;
+        bool was=!panel.prev && i==panel.pos;
+        if (panel.valid && !flip && was==sel) continue;
         uint16_t bg=sel?PANEL:COLOR_BG;
-        if (sel) ST7735S_FillRect(1,y-2,126,11,bg);
+        if (panel.valid || sel) ST7735S_FillRect(1,y-2,126,11,bg);
+        if (i>=n) continue;
         int k=ui.ranked[i];
         letter(letter(b,sel?'>':' '),symbol(k));
         uint32_t bad=errors(k);
@@ -2055,15 +2179,16 @@ static void errors_screen(void)
         append(PutInt(b,rate(k,100,0)),"%");
         text_at(125-6*columns(b),y,b,SKY,bg,1);
     }
+    if (!focus_changed(1)) return;
     if (confusion()) {
-        char *p=caption(b,"1 ",T_PAIR);
+        char *p=append(b,tr(T_PAIR));
         p=letter(append(p," "),symbol(run.pair[0]));
         append(letter(letter(p,'/'),symbol(run.pair[1])),ui.cursor ? "" : "  *");
-        action(2,103,124,b,ui.cursor,TEAL);
+        action(2,103,124,b,1,TEAL);
     } else line(103,"UP/DN   *   EXIT",MUTED);
-    if (ui.cursor) line(116,"UP/DN   MENU   EXIT",MUTED);
-    else if (ui.weak) { caption(b,"MENU ",T_PRACTICE); line(116,b,TEAL); }
-    else line(116,"EXIT",MUTED);
+    if (ui.cursor) replace_line(116,"UP/DN   MENU   EXIT",MUTED);
+    else if (ui.weak) { caption(b,"MENU ",T_PRACTICE); replace_line(116,b,TEAL); }
+    else replace_line(116,"EXIT",MUTED);
 }
 
 /* ---- Keypad fonts ----
@@ -2347,12 +2472,12 @@ static void result_screen(void)
     line(104,b,INK);
     line(117,ui.auto_next?"AUTO    *    EXIT":"*    EXIT",SKY);
 }
-static void marked_sign(int x,int i,char c,bool bad)
+static void marked_sign(int x,int i,char c,bool bad,bool new_group)
 {
     bool sheet=ui.page==SHEET;
-    int y=sheet ? 35 : 42;
     char a[2]={c,0};
-    text_at(x+3,y,a,INK,COLOR_BG,2);
+    if (new_group) text_at(x+3,sheet?35:42,a,INK,COLOR_BG,2);
+    else if (bad==!!(panel.marks & (1u<<i))) return;
     a[0]=(char)('1'+i);
     text_at(x+6,sheet?56:62,a,bad?ROSE:SKY,COLOR_BG,1);
     ST7735S_FillRect(x,sheet?68:73,sheet?18:17,3,bad?ROSE:PANEL);
@@ -2361,28 +2486,35 @@ static void self_screen(void)
 {
     char b[48];
     int m=ui.mode-1;
-    elapsed(b);
-    Clear("CW",b);
-    ratio(b,stats.right[m],stats.extra[m]);
-    line(16,b,MUTED);
+    if (!panel.valid) {
+        elapsed(b);
+        Clear("CW",b);
+        ratio(b,stats.right[m],stats.extra[m]);
+        line(16,b,MUTED);
+        line(116,"*    EXIT",MUTED);
+    }
     if (ui.page==SELF) {
-        if (snd.state!=IDLE) line(36,tr(T_HEAR),SKY);
-        line(51,tr(T_WRITE),TEAL);
-        caption(b,"MENU ",T_SHOW);
-        line(99,b,SKY);
+        replace_line(36,snd.state==IDLE?"":tr(T_HEAR),SKY);
+        if (!panel.valid) {
+            line(51,tr(T_WRITE),TEAL);
+            caption(b,"MENU ",T_SHOW);
+            line(99,b,SKY);
+        }
     } else {
         /* Marks belong to the learner's notes. Keep the answer itself neutral. */
-        line(28,tr(T_CORRECT),TEAL);
+        if (!panel.valid) {
+            line(28,tr(T_CORRECT),TEAL);
+            line(83,tr(T_MARK),INK);
+            line(99,"MENU OK",TEAL);
+        }
         int x=(128-23*ui.count-(ui.word_at ? 10 : 0))/2;
         for (int i=0;i<ui.count;++i) {
             if (ui.word_at && i==ui.word_at) x+=10;
-            marked_sign(x+3,i,ui.batch[i],ui.marks & (1u<<i));
+            marked_sign(x+3,i,ui.batch[i],ui.marks & (1u<<i),!panel.valid);
             x+=23;
         }
-        line(83,tr(T_MARK),INK);
-        line(99,"MENU OK",TEAL);
+        panel.marks=ui.marks;
     }
-    line(116,"*    EXIT",MUTED);
 }
 static void meter(bool force)
 {
@@ -2433,35 +2565,39 @@ static void train_draw(void)
     int kind=r->kind;
     if (ui.page==PACE) {
         Options *v=&run.draft;
-        ratio(b,cfg_now.stage,limit());
-        heading(mode_name(kind),b);
+        if (!panel.valid) {
+            ratio(b,cfg_now.stage,limit());
+            heading(mode_name(kind),b);
+        }
         if (kind==TEST_RUN) {
-            centered(22,"45 / 50",INK,2);
-            append(append(append(b,tr(T_NEW)),"  "),"80%"); line(47,b,SKY);
-            append(PutInt(b,v->speed)," WPM"); line(60,b,MUTED);
-            append(b,tr(T_ONCE));
+            if (!panel.valid) {
+                centered(22,"45 / 50",INK,2);
+                append(append(append(b,tr(T_NEW)),"  "),"80%"); line(47,b,SKY);
+                append(PutInt(b,v->speed)," WPM"); line(60,b,MUTED);
+                append(b,tr(T_ONCE));
+            }
         } else {
-            PutInt(b,v->speed); setting_row(1,tr(T_SPEED),b,run.field==1);
-            PutInt(b,lengths[v->group-1]); setting_row(2,tr(T_SIGNS),b,run.field==2);
+            PutInt(b,v->speed); setting_row(1,tr(T_SPEED),b,v->speed);
+            PutInt(b,lengths[v->group-1]); setting_row(2,tr(T_SIGNS),b,v->group);
             if (v->pace==4) PutInt(append(b,"AUTO "),10*v->auto_ms10);
             else append(PutInt(b,window_ms(v->pace,v->auto_ms10))," MS");
-            setting_row(3,tr(T_FAST),b,run.field==3);
-            setting_row(4,tr(T_BLIND),tr(v->blind ? T_ON : T_OFF),run.field==4);
-            if (run.field>=1 && run.field<=4) edit_hint(66);
-            else line(66,"UP/DN   MENU   EXIT",MUTED);
-            if (kind==PAIRS) letter(append(letter(b,symbol(run.pair[0]))," / "),symbol(run.pair[1]));
-            else caption(b,"* ",T_SAVE);
+            setting_row(3,tr(T_FAST),b,v->pace);
+            setting_row(4,tr(T_BLIND),tr(v->blind ? T_ON : T_OFF),v->blind);
+            edit_hint(66,run.field<1 || run.field>4 ? H_START : ui.editing ? H_CONFIRM : H_EDIT);
+            if (!panel.valid) {
+                if (kind==PAIRS) letter(append(letter(b,symbol(run.pair[0]))," / "),symbol(run.pair[1]));
+                else caption(b,"* ",T_SAVE);
+            }
         }
-        line(81,audio_error?tr(T_AUDIO):b,GOLD);
-        if (last_report.done) {
-            caption(b,"6 ",T_LAST);
-            action(2,95,124,b,run.field==(kind==TEST_RUN ? 1 : 5),TEAL);
-        }
-        practice_start(112,run.field);
+        if (!panel.valid) line(81,audio_error?tr(T_AUDIO):b,GOLD);
+        if (last_report.done) action(2,95,124,tr(T_LAST),kind==TEST_RUN ? 1 : 5,TEAL);
+        action(2,112,124,tr(T_START),0,TEAL);
         return;
     }
-    ratio(b,r->done,target_count());
-    heading(mode_name(kind),b);
+    if (ui.page!=SUMMARY || !panel.valid) {
+        ratio(b,r->done,target_count());
+        heading(mode_name(kind),b);
+    }
     if (ui.page==HEARING) {
         append(PutInt(b,r->speed)," WPM");
         line(20,b,MUTED);
@@ -2487,114 +2623,140 @@ static void train_draw(void)
         caption(b,"*    MENU ",T_NEXT); line(107,b,INK);
         if (ui.auto_next) line(119,"AUTO",MUTED);
     } else {
-        bool ok=qualified(r);
-        append(PutInt(append(ratio(b,r->good,r->done),"  "),100*r->good/r->done),"%");
-        line(15,b,ok?TEAL:INK);
-        bar(26,100*r->good/r->done,TEAL);
-        measure_line(32,tr(T_FAST),r->instant,TEAL);
-        measure_line(42,tr(T_SLOW),r->slow,GOLD);
-        measure_line(52,tr(T_WRONG),r->done-r->good-r->missed,ROSE);
-        measure_line(62,tr(T_MISSED),r->missed,ROSE);
-        measure_line(72,tr(T_REPLAY),r->replay,SKY);
-        if (r->timed) append(PutInt(append(append(b,tr(T_MEAN))," "),r->average)," MS");
-        else append(b,"-");
-        line(83,b,MUTED);
-        if (ui.guided && (kind==TEST_RUN ? !ok : !fluent(r))) {
-            failure_hint(b,r);
-        } else if (kind==TEST_RUN) {
-            char *p=ratio(append(letter(b,symbol(r->stage-1))," "),r->fresh_ok,r->fresh);
-            append(append(p,"  "),ok?tr(T_PASS):tr(T_RETRY));
-        } else if (ui.guided) {
-            char *p=append(append(b,tr(T_FIRST))," ");
-            append(PutInt(p,100u*(r->good-r->replay)/r->done),"%");
-        } else append(PutInt(b,r->speed)," WPM");
-        line(94,b,(kind==TEST_RUN ? ok : fluent(r))?TEAL:GOLD);
+        if (!panel.valid) {
+            bool ok=qualified(r);
+            append(PutInt(append(ratio(b,r->good,r->done),"  "),100*r->good/r->done),"%");
+            line(15,b,ok?TEAL:INK);
+            bar(26,100*r->good/r->done,TEAL);
+            measure_line(32,tr(T_FAST),r->instant,TEAL);
+            measure_line(42,tr(T_SLOW),r->slow,GOLD);
+            measure_line(52,tr(T_WRONG),r->done-r->good-r->missed,ROSE);
+            measure_line(62,tr(T_MISSED),r->missed,ROSE);
+            measure_line(72,tr(T_REPLAY),r->replay,SKY);
+            if (r->timed) append(PutInt(append(append(b,tr(T_MEAN))," "),r->average)," MS");
+            else append(b,"-");
+            line(83,b,MUTED);
+            if (ui.guided && (kind==TEST_RUN ? !ok : !fluent(r))) {
+                failure_hint(b,r);
+            } else if (kind==TEST_RUN) {
+                char *p=ratio(append(letter(b,symbol(r->stage-1))," "),r->fresh_ok,r->fresh);
+                append(append(p,"  "),ok?tr(T_PASS):tr(T_RETRY));
+            } else if (ui.guided) {
+                char *p=append(append(b,tr(T_FIRST))," ");
+                append(PutInt(p,100u*(r->good-r->replay)/r->done),"%");
+            } else append(PutInt(b,r->speed)," WPM");
+            line(94,b,(kind==TEST_RUN ? ok : fluent(r))?TEAL:GOLD);
+        }
         if (ui.guided) lesson_action(b);
         else append(b,tr(T_RETRY));
         bool extra=kind==REFLEX && !ui.guided;
         int w=r->weak_count ? 95 : 124;
-        action(2,106,w,b,!ui.cursor,TEAL);
-        if (r->weak_count) {
+        action(2,106,w,b,0,TEAL);
+        if (!panel.valid && r->weak_count) {
             letter(append(b,"* "),symbol(r->weak));
             text_at(103,106,b,SKY,COLOR_BG,1);
         }
-        caption(b,"2 ",T_ERRORS);
-        action(2,118,extra?62:124,b,ui.cursor==1,TEAL);
-        if (extra) {
-            caption(b,"6 ",T_COPY);
-            action(66,118,60,b,ui.cursor==2,TEAL);
-        }
+        action(2,118,extra?62:124,tr(T_ERRORS),1,TEAL);
+        if (extra) action(66,118,60,tr(T_COPY),2,TEAL);
     }
 }
 
 static void paper_draw(void)
 {
     char b[64];
-    ratio(b,cfg_now.stage,limit());
-    heading(tr(T_COPY),b);
+    if (!panel.valid) {
+        ratio(b,cfg_now.stage,limit());
+        heading(tr(T_COPY),b);
+    }
     if (ui.page==PAPER) {
-        PutInt(b,copy.groups); setting_row(1,tr(T_ROWS),b,copy.field==1);
-        PutInt(b,copy.width); setting_row(2,(copy.flags&VARIABLE)?"MAX":tr(T_SIGNS),b,copy.field==2);
-        setting_row(3,tr(T_LENGTH),tr(copy.flags&VARIABLE ? T_RAND:T_FIX),copy.field==3);
-        PutInt(b,copy.speed); setting_row(4,tr(T_SPEED),b,copy.field==4);
-        PutInt(b,copy.eff); setting_row(5,tr(T_EFF),b,copy.field==5);
-        setting_row(6,tr(T_GUIDE),copy.flags&CUSTOM?tr(T_MINE):"AUTO",copy.field==6);
-        copy_title(b); line(90,audio_error?tr(T_AUDIO):b,GOLD);
-        if (copy.field) edit_hint(101);
-        else { caption(b,"UP/DN   * ",T_SAVE); line(101,b,MUTED); }
-        practice_start(115,copy.field);
+        /* Changing VARIABLE also relabels row 2. */
+        int width_id=copy.width|((copy.flags&VARIABLE) ? ALT_LABEL : 0);
+        bool shape=!panel.valid || panel.values[0]!=copy.groups || panel.values[1]!=width_id;
+        PutInt(b,copy.groups); setting_row(1,tr(T_ROWS),b,copy.groups);
+        PutInt(b,copy.width); setting_row(2,(copy.flags&VARIABLE)?"MAX":tr(T_SIGNS),b,width_id);
+        setting_row(3,tr(T_LENGTH),tr(copy.flags&VARIABLE ? T_RAND:T_FIX),copy.flags&VARIABLE);
+        PutInt(b,copy.speed); setting_row(4,tr(T_SPEED),b,copy.speed);
+        PutInt(b,copy.eff); setting_row(5,tr(T_EFF),b,copy.eff);
+        setting_row(6,tr(T_GUIDE),copy.flags&CUSTOM?tr(T_MINE):"AUTO",copy.flags&CUSTOM);
+        if (shape) {
+            copy_title(b);
+            replace_line(90,audio_error?tr(T_AUDIO):b,GOLD);
+        }
+        edit_hint(101,!copy.field ? H_SAVE : ui.editing ? H_CONFIRM : H_EDIT);
+        action(2,115,124,tr(T_START),0,TEAL);
     } else if (ui.page==AIR) {
         bool live=snd.state!=IDLE;
-        speeds(b,copy.speed,copy.eff); line(20,b,MUTED);
-        copy_title(b); centered(43,b,INK,2);
-        line(70,live?tr(T_HEAR):tr(T_FINAL),SKY);
-        if (!live) { caption(b,"MENU ",T_CHECK); line(92,b,TEAL); }
-        else line(92,tr(T_ONCE),TEAL);
-        line(115,"EXIT",MUTED);
+        if (!panel.valid) {
+            speeds(b,copy.speed,copy.eff); line(20,b,MUTED);
+            copy_title(b); centered(43,b,INK,2);
+            line(115,"EXIT",MUTED);
+        }
+        replace_line(70,live?tr(T_HEAR):tr(T_FINAL),SKY);
+        if (live) append(b,tr(T_ONCE)); else caption(b,"MENU ",T_CHECK);
+        replace_line(92,b,TEAL);
     } else if (ui.page==SHEET) {
         int begin=copy.offset[copy.row], n=copy.offset[copy.row+1]-begin;
-        ratio(b,copy.row+1,copy.groups); line(17,b,SKY);
-        for (int i=0;i<n;i++) {
+        bool moved=!panel.valid || panel.pos!=copy.row;
+        if (!panel.valid) {
+            line(78,tr(T_MARK),INK);
+            line(114,copy.groups>1?"UP/DN   EXIT":"EXIT",MUTED);
+        }
+        if (moved) {
+            ratio(b,copy.row+1,copy.groups);
+            replace_line(17,b,SKY);
+            if (panel.valid && n!=copy.offset[panel.pos+1]-copy.offset[panel.pos])
+                ST7735S_FillRect(7,35,114,36,COLOR_BG);
+            bool last=copy.row+1==copy.groups;
+            if (!panel.valid || last!=(panel.pos+1==copy.groups)) {
+                caption(b,"MENU ",last?T_SAVE:T_NEXT);
+                replace_line(95,b,TEAL);
+            }
+        }
+        for (int i=0;i<n;++i)
             marked_sign(67-n*12+i*24,i,symbol(run.plan[begin+i]),
-                        copy.marks[copy.row] & (1u<<i));
-        }
-        line(78,tr(T_MARK),INK);
-        caption(b,"MENU ",copy.row+1==copy.groups?T_SAVE:T_NEXT); line(95,b,TEAL);
-        line(114,copy.groups>1?"UP/DN   EXIT":"EXIT",MUTED);
+                        copy.marks[copy.row] & (1u<<i),moved);
+        panel.marks=copy.marks[copy.row];
     } else {
-        int pct=100u*copy.good/copy.total;
-        ratio(b,copy.good,copy.total); centered(18,b,INK,2);
-        append(PutInt(b,pct),"%"); line(39,b,SKY);
-        bar(51,pct,copy_target_met()?TEAL:GOLD);
-        if (copy.fresh) {
-            ratio(append(letter(b,symbol(cfg_now.stage-1)),"  "),copy.hit,copy.fresh);
-            line(62,b,INK);
+        if (!panel.valid) {
+            int pct=100u*copy.good/copy.total;
+            ratio(b,copy.good,copy.total); centered(18,b,INK,2);
+            append(PutInt(b,pct),"%"); line(39,b,SKY);
+            bar(51,pct,copy_target_met()?TEAL:GOLD);
+            if (copy.fresh) {
+                ratio(append(letter(b,symbol(cfg_now.stage-1)),"  "),copy.hit,copy.fresh);
+                line(62,b,INK);
+            }
+            speeds(b,copy.speed,copy.eff); line(76,b,MUTED);
+            line(117,"UP/DN   MENU   EXIT",MUTED);
         }
-        speeds(b,copy.speed,copy.eff); line(76,b,MUTED);
-        append(b,tr(ui.guided?T_CONT:T_RETRY));
-        action(2,92,124,b,ui.cursor==0,TEAL);
-        caption(b,"2 ",T_ERRORS);
-        action(2,104,124,b,ui.cursor==1,TEAL);
-        line(117,"UP/DN   MENU   EXIT",MUTED);
+        action(2,92,124,tr(ui.guided?T_CONT:T_RETRY),0,TEAL);
+        action(2,104,124,tr(T_ERRORS),1,TEAL);
     }
 }
 static void draw(void)
 {
     char b[48];
+    panel.row=current_row();
     switch (ui.page) {
     case PACE: case HEARING: case INPUTTING: case REVIEW: case SUMMARY:
         train_draw(); break;
-    case PROGRESS: progress_screen(); break;
+    case PROGRESS:
+        if (!panel.valid) progress_screen();
+        progress_actions();
+        break;
     case CARD: case SESSION: coach_draw(); break;
-    case MORE: more_screen(); break;
+    case MORE: if (panel.valid) move_highlight(); else more_screen(); break;
     case PAPER: case AIR: case SHEET: case TOTAL: paper_draw(); break;
     case HOME: home_screen(); break;
     case SETUP: setup_screen(); break;
     case LANG: {
         static const char *const names[8]={"ENGLISH","ESPAÑOL","DEUTSCH","POLSKI","ČEŠTINA","РУССКИЙ","ITALIANO","FRANÇAIS"};
-        Clear("LANGUAGE",lang_id[ui.pos]);
-        for (int i=0;i<8;++i) setting_row(i+1,names[i],lang_id[i],ui.pos==i);
-        line(114,"UP/DN   MENU   EXIT",MUTED);
+        if (!panel.valid) {
+            Clear("LANGUAGE",lang_id[ui.pos]);
+            line(114,"UP/DN   MENU   EXIT",MUTED);
+        } else if (ui.pos!=panel.pos) UI_TitleRight(lang_id[ui.pos],COLOR_DIM);
+        for (int i=0;i<8;++i)
+            if (focus_changed(i+1)) setting_row(i+1,names[i],lang_id[i],0);
         break;
     }
     case BOOK:
@@ -2632,6 +2794,10 @@ static void draw(void)
         line(105,"EXIT",GOLD);
         break;
     }
+    panel.prev=panel.row;
+    panel.pos=ui.page==SHEET ? copy.row : ui.pos;
+    panel.editing=ui.editing;
+    panel.valid=true;
 }
 
 /* ---- Firmware lifecycle and scheduler ---- */
@@ -2793,11 +2959,8 @@ static void sound_finished(void)
 
 static void refresh_screen(bool full,bool timed,uint32_t sec)
 {
-    if (full) draw();
-    else if (ui.previous_row) {
-        list_row(ui.previous_row);
-        list_row(ui.cursor+1);
-    } else if (ui.redraw_grid && (ui.page==ASK || ui.page==INPUTTING)) {
+    if (full) { panel.valid=false; draw(); }
+    else if (ui.redraw_grid && (ui.page==ASK || ui.page==INPUTTING)) {
         ST7735S_FillRect(0,16,128,99,COLOR_BG);
         if (ui.page==INPUTTING) timed_choices();
         else grid();
@@ -2812,7 +2975,6 @@ static void refresh_screen(bool full,bool timed,uint32_t sec)
         bool finished=ui.guided ? lesson_now.seconds>=900 : ui.session_ms>=900000u;
         UI_TitleRight(b,finished ? GOLD : MUTED);
     }
-    ui.previous_row=0;
     ui.repaint=ui.next_only=ui.redraw_grid=false;
 }
 
@@ -2859,12 +3021,12 @@ USER_APP_RX("MORSE KOCH", enter, key, tick, leave,
             "4  FREE PRACTICE\n"
             "5  ALPHABET\n"
             "6  SETTINGS\n"
-            "7  COPY\n"
-            "8  REFLEX\n"
-            "9  TEST 50\n"
-            "2 > 3  SET STAGE\n"
+            "4 > 2  REFLEX\n"
+            "4 > 3  COPY\n"
+            "4 > 5  TEST 50\n"
             "6 > 9  LANGUAGE\n"
-            "2 > 0  RESET\n"
+            "DIGITS FOR LIST ROWS\n"
+            "ACTIONS  UP/DN MENU\n"
             "IN DRILL\n"
             "0-9  ANSWER\n"
             "1-9  GROUP IF >10\n"
